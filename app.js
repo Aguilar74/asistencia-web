@@ -18,8 +18,8 @@ if(!C.SUPABASE_URL||C.SUPABASE_URL.includes('TU-PROYECTO')||!C.SUPABASE_ANON_KEY
   app.innerHTML='<div class="login"><div class="empty" style="color:#fff">Falta configurar <b>config.js</b> con la URL y la key de Supabase.</div></div>';return}
 const sb=supabase.createClient(C.SUPABASE_URL,C.SUPABASE_ANON_KEY);
 
-let M=[],ATT={}; // M: miembros; ATT: 'fecha|grupo' -> [ids]
-function toast(t){const e=document.createElement('div');e.className='toast';e.textContent=t;document.body.append(e);setTimeout(()=>e.remove(),4000)}
+let M=[],ATT={},DRAFT={}; // M: miembros; ATT: guardado en DB; DRAFT: edición en pantalla
+function toast(t,ok){const e=document.createElement('div');e.className='toast'+(ok?' ok':'');e.textContent=t;document.body.append(e);setTimeout(()=>e.remove(),4000)}
 const fail=(error,ctx)=>{if(error){console.error(error);toast('Error: '+(ctx||'')+' '+error.message);return true}};
 
 /* ---------- Datos ---------- */
@@ -59,10 +59,10 @@ function login(){
 async function start(){app.innerHTML='<div class="login"><div class="load" style="color:#fff">Cargando…</div></div>';await loadMembers();home()}
 
 /* ---------- Estructura ---------- */
-function shell(title,back){
+function shell(title,back,onBack){
   app.innerHTML=`<div class="top"><div class="wrap">${back?'<button id="bk">← Inicio</button>':''}<h2>${title}</h2><button id="out">Salir</button></div></div><main class="wrap" id="m"></main>`;
-  if(back)$('#bk').onclick=home;
-  $('#out').onclick=async()=>{await sb.auth.signOut();M=[];ATT={};login()};
+  if(back)$('#bk').onclick=()=>{if(!onBack||onBack()!==false)home()};
+  $('#out').onclick=async()=>{if(onBack&&onBack()===false)return;await sb.auth.signOut();M=[];ATT={};DRAFT={};login()};
   return $('#m');
 }
 function groups(list){const g={};list.forEach(m=>(g[m.f||'']??=[]).push(m));
@@ -85,32 +85,63 @@ function home(){
 
 /* ---------- Pasar lista ---------- */
 const L={d:iso(new Date()),g:'iglesia',q:''};
-const key=()=>L.d+'|'+L.g, has=id=>(ATT[key()]||[]).includes(id);
+const key=()=>L.d+'|'+L.g, has=id=>(DRAFT[key()]||[]).includes(id);
+function diffDraft(k=key()){
+  const saved=new Set(ATT[k]||[]),draft=new Set(DRAFT[k]||[]);
+  return {add:[...draft].filter(i=>!saved.has(i)),del:[...saved].filter(i=>!draft.has(i))};
+}
+function confirmLeave(){
+  const {add,del}=diffDraft();
+  return !(add.length||del.length)||confirm('Tienes cambios sin registrar en esta fecha. ¿Continuar sin guardar?');
+}
 function vLista(){
-  const m=shell('Pasar lista',1);
+  const m=shell('Pasar lista',1,confirmLeave);
   m.innerHTML=`<div class="bar"><label class="f">Fecha<input type="date" id="d" value="${L.d}"></label>
   <div><div class="seg" id="sg"><button data-g="iglesia">Iglesia</button><button data-g="coro">Coro</button></div></div>
-  <label class="f">Buscar<input type="text" id="q" placeholder="Nombre o apellido" value="${esc(L.q)}"></label></div>
+  <label class="f">Buscar<input type="text" id="q" placeholder="Nombre o apellido" value="${esc(L.q)}"></label>
+  <button class="btn gold" id="reg">Registrar</button></div>
   <div id="inf"></div><div id="ls"></div>`;
-  $('#d').onchange=e=>{if(e.target.value){L.d=e.target.value;ldraw(1)}};
+  $('#d').onchange=e=>{const v=e.target.value;if(!v||v===L.d)return;if(!confirmLeave()){e.target.value=L.d;return}L.d=v;ldraw(1)};
   $('#q').oninput=e=>{L.q=e.target.value;ldraw()};
-  $('#sg').onclick=e=>{const b=e.target.closest('button');if(b){L.g=b.dataset.g;ldraw(1)}};
-  $('#ls').onchange=e=>{const c=e.target.closest('input[data-id]');if(c)mark([+c.dataset.id],c.checked)};
+  $('#sg').onclick=e=>{const b=e.target.closest('button');if(!b||b.dataset.g===L.g)return;if(!confirmLeave())return;L.g=b.dataset.g;ldraw(1)};
+  $('#reg').onclick=saveList;
+  $('#ls').onchange=e=>{const c=e.target.closest('input[data-id]');if(c)toggleIds([+c.dataset.id],c.checked)};
   $('#ls').onclick=e=>{const b=e.target.closest('[data-fam]');if(!b)return;
-    const ids=JSON.parse(b.dataset.fam),all=ids.every(has);mark(ids,!all)};
+    const ids=JSON.parse(b.dataset.fam),all=ids.every(has);toggleIds(ids,!all)};
   ldraw(1);
 }
-async function mark(ids,on){
-  const k=key(),s=new Set(ATT[k]||[]);ids.forEach(i=>on?s.add(i):s.delete(i));ATT[k]=[...s];ldraw();
-  const {error}=on?await sb.from('asistencias').upsert(ids.map(i=>({miembro_id:i,fecha:L.d,grupo:L.g})),{onConflict:'miembro_id,fecha,grupo',ignoreDuplicates:true})
-    :await sb.from('asistencias').delete().eq('fecha',L.d).eq('grupo',L.g).in('miembro_id',ids);
-  if(fail(error,'guardando')){await loadAtt(L.d,L.d,L.g);ldraw()}
+function toggleIds(ids,on){
+  const k=key(),s=new Set(DRAFT[k]||[]);ids.forEach(i=>on?s.add(i):s.delete(i));DRAFT[k]=[...s];ldraw();
+}
+async function saveList(){
+  const k=key(),{add,del}=diffDraft(k),btn=$('#reg');
+  if(btn)btn.disabled=true;
+  for(let i=0;i<add.length;i+=500){
+    const {error}=await sb.from('asistencias').upsert(add.slice(i,i+500).map(id=>({miembro_id:id,fecha:L.d,grupo:L.g})),{onConflict:'miembro_id,fecha,grupo',ignoreDuplicates:true});
+    if(fail(error,'registrando')){if(btn)btn.disabled=false;return}
+  }
+  for(let i=0;i<del.length;i+=100){
+    const {error}=await sb.from('asistencias').delete().eq('fecha',L.d).eq('grupo',L.g).in('miembro_id',del.slice(i,i+100));
+    if(fail(error,'actualizando')){if(btn)btn.disabled=false;return}
+  }
+  await loadAtt(L.d,L.d,L.g);
+  DRAFT[k]=[...(ATT[k]||[])];
+  if(btn)btn.disabled=false;
+  ldraw();
+  toast(`Asistencia registrada (${pool(L.g).filter(x=>has(x.id)).length} presentes).`,1);
 }
 async function ldraw(reload){
-  if(reload){$('#ls').innerHTML='<div class="load">Cargando…</div>';await loadAtt(L.d,L.d,L.g)}
+  if(reload){
+    const tk=ldraw.t=(ldraw.t||0)+1,k=key();
+    $('#ls').innerHTML='<div class="load">Cargando…</div>';
+    const ok=await loadAtt(L.d,L.d,L.g);
+    if(tk!==ldraw.t)return;
+    if(ok)DRAFT[k]=[...(ATT[k]||[])];
+  }
   document.querySelectorAll('#sg button').forEach(b=>b.classList.toggle('on',b.dataset.g===L.g));
   const dt=parse(L.d),dow=dt.getDay(),list=filt(pool(L.g),L.q),tot=pool(L.g).filter(x=>has(x.id)).length;
-  $('#inf').innerHTML=`<b>${cap(DIAS[dow])} ${dt.getDate()} de ${MESES[dt.getMonth()]}</b> · ${L.g==='coro'?'Coro':'Iglesia'}: ${tot} presentes`+((dow!==0&&dow!==4)?`<div class="note" style="margin-top:6px">Ojo: esa fecha no es jueves ni domingo.</div>`:'');
+  const {add,del}=diffDraft(),pend=add.length+del.length;
+  $('#inf').innerHTML=`<b>${cap(DIAS[dow])} ${dt.getDate()} de ${MESES[dt.getMonth()]}</b> · ${L.g==='coro'?'Coro':'Iglesia'}: ${tot} presentes`+(pend?` <span class="tag v">${pend} sin registrar</span>`:'')+((dow!==0&&dow!==4)?`<div class="note" style="margin-top:6px">Ojo: esa fecha no es jueves ni domingo.</div>`:'');
   const gs=groups(list);
   $('#ls').innerHTML=gs.length?gs.map(g=>{const ids=g.ms.map(x=>x.id),n=ids.filter(has).length;
     return `<section class="fam ${g.k?'':'gen'}"><header><h3>${esc(famName(g.k))}</h3><small>${n}/${ids.length}</small>

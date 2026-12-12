@@ -17,7 +17,7 @@ button:disabled{opacity:.6;cursor:wait}
 .login p{margin:0;color:var(--mut)}
 label.f{display:grid;gap:4px;font-size:.9rem;color:var(--mut)}
 input[type=text],input[type=password],input[type=date],select{padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;width:100%;color:var(--ink)}
-.btn{background:var(--ink);color:#fff;border:0;border-radius:10px;padding:11px 18px;font-weight:600}
+.btn{background:var(--ink);color:#fff;border:1px solid transparent;border-radius:10px;padding:11px 18px;font-weight:600}
 .btn.alt{background:#fff;color:var(--ink);border:1px solid var(--line)}
 .btn.gold{background:var(--gold);color:#241800}
 .btn.red{background:#fff;color:#b3261e;border:1px solid #e6b8b4}
@@ -77,5 +77,6 @@ dialog form{display:grid;gap:12px}
 .note{background:#fdf1d6;color:#6b4500;border-radius:10px;padding:8px 12px;font-size:.9rem}
 @media(max-width:560px){.wrap{padding:10px}.row{padding:12px 10px}}
 @media(prefers-reduced-motion:no-preference){.tile{transition:transform .15s}}
-.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#b3261e;color:#fff;padding:10px 18px;border-radius:99px;z-index:20;max-width:90vw}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#b3261e;color:#fff;padding:10px 18px;border-radius:99px;z-index:20;max-width:90vw;box-shadow:0 6px 18px #0003}
+.toast.ok{background:var(--ok)}
 .load{text-align:center;color:var(--mut);padding:30px}
