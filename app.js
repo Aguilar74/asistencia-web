@@ -34,13 +34,16 @@ async function loadMembers(){
   M=all.map(x=>({id:x.id,n:x.nombre,t:x.tipo,r:x.rol||'',c:x.en_coro,fid:x.familia_id,f:x.familias?.nombre||''}));
 }
 async function loadAtt(from,to,g){
-  Object.keys(ATT).forEach(k=>{const[d,gr]=k.split('|');if(gr===g&&d>=from&&d<=to)delete ATT[k]});
+  const tmp={};
   for(let o=0;;o+=1000){
     const {data,error}=await sb.from('asistencias').select('miembro_id,fecha').eq('grupo',g).gte('fecha',from).lte('fecha',to).order('id').range(o,o+999);
-    if(fail(error,'cargando asistencias'))return;
-    data.forEach(a=>(ATT[a.fecha+'|'+g]??=[]).push(a.miembro_id));
+    if(fail(error,'cargando asistencias'))return false;
+    data.forEach(a=>(tmp[a.fecha+'|'+g]??=[]).push(a.miembro_id));
     if(data.length<1000)break;
   }
+  Object.keys(ATT).forEach(k=>{const[d,gr]=k.split('|');if(gr===g&&d>=from&&d<=to)delete ATT[k]});
+  Object.assign(ATT,tmp);
+  return true;
 }
 
 /* ---------- Login ---------- */
@@ -118,8 +121,16 @@ async function ldraw(reload){
 
 /* ---------- Revisar actividad ---------- */
 const now=new Date();
-const R={g:'iglesia',dia:'both',mode:'mes',cur:now,vm:new Date(now.getFullYear(),now.getMonth(),1)};
 const okDay=d=>d.getDay()===0||d.getDay()===4;
+function pickDay(y,mo,fn){
+  for(let i=1;i<=31;i++){const d=new Date(y,mo,i);if(d.getMonth()!==mo)break;if(fn(d))return d}
+  return new Date(y,mo,1);
+}
+function initCur(d){
+  for(let i=0;i<7;i++){const x=new Date(d);x.setDate(d.getDate()-i);if(x.getMonth()===d.getMonth()&&okDay(x))return x}
+  return pickDay(d.getFullYear(),d.getMonth(),okDay);
+}
+const R={g:'iglesia',dia:'both',mode:'mes',q:'',cur:initCur(now),vm:new Date(now.getFullYear(),now.getMonth(),1)};
 const allowed=d=>R.dia==='both'?okDay(d):d.getDay()===+R.dia;
 function dates(){
   let a=[];
@@ -128,40 +139,57 @@ function dates(){
   else a=[new Date(R.cur)];
   return a.filter(allowed);
 }
-function vRev(){
-  const m=shell('Revisar actividad',1);
-  const seg=(id,opts)=>`<div class="seg" id="${id}">${opts.map(o=>`<button data-v="${o[0]}">${o[1]}</button>`).join('')}</div>`;
-  m.innerHTML=`<div class="rv"><div class="cal" id="cal"></div><div class="ctl">
-  ${seg('sg1',[['iglesia','Iglesia'],['coro','Coro']])}${seg('sg2',[['both','Dom + Jue'],['0','Domingo'],['4','Jueves']])}${seg('sg3',[['mes','Mes'],['semana','Semana'],['dia','Fecha']])}
-  <div id="rng" style="color:var(--mut)"></div></div></div><div id="tb"></div>`;
-  [['sg1','g'],['sg2','dia'],['sg3','mode']].forEach(([id,k])=>$('#'+id).onclick=e=>{const b=e.target.closest('button');if(b){R[k]=b.dataset.v;rdraw()}});
-  $('#cal').onclick=e=>{const b=e.target.closest('button');if(!b)return;
-    if(b.dataset.n){R.vm=new Date(R.vm.getFullYear(),R.vm.getMonth()+ +b.dataset.n,1)}
-    else{R.cur=parse(b.dataset.d);R.vm=new Date(R.cur.getFullYear(),R.cur.getMonth(),1);if(R.mode==='mes')R.mode='dia'}
-    rdraw()};
-  rdraw();
+function syncCur(){
+  const y=R.vm.getFullYear(),mo=R.vm.getMonth();
+  if(R.cur.getFullYear()!==y||R.cur.getMonth()!==mo||!allowed(R.cur))R.cur=pickDay(y,mo,allowed);
 }
-async function rdraw(){
-  const ds=dates(),y=R.vm.getFullYear(),mo=R.vm.getMonth();
-  const all=[new Date(y,mo,1),new Date(y,mo+1,0),...ds].sort((a,b)=>a-b);
-  const tk=++rdraw.t; $('#tb').innerHTML='<div class="load">Cargando…</div>';
-  await loadAtt(iso(all[0]),iso(all.at(-1)),R.g);
-  if(tk!==rdraw.t)return;
-  [['sg1','g'],['sg2','dia'],['sg3','mode']].forEach(([id,k])=>document.querySelectorAll('#'+id+' button').forEach(b=>b.classList.toggle('on',b.dataset.v===R[k])));
-  const first=new Date(y,mo,1).getDay(),days=new Date(y,mo+1,0).getDate();
+function calDraw(){
+  const y=R.vm.getFullYear(),mo=R.vm.getMonth(),first=new Date(y,mo,1).getDay(),days=new Date(y,mo+1,0).getDate();
   let c=`<header><button data-n="-1" aria-label="Mes anterior">‹</button><b>${MESES[mo]} ${y}</b><button data-n="1" aria-label="Mes siguiente">›</button></header><div class="cg">`+'DLMMJVS'.split('').map(x=>`<span class="h">${x}</span>`).join('')+'<span></span>'.repeat(first);
   for(let i=1;i<=days;i++){const d=new Date(y,mo,i),k=iso(d);
     c+=okDay(d)?`<button data-d="${k}" class="${k===iso(R.cur)?'sel':''} ${(ATT[k+'|'+R.g]||[]).length?'dot':''}">${i}</button>`:`<span>${i}</span>`}
   $('#cal').innerHTML=c+'</div>';
-  $('#rng').textContent=R.mode==='mes'?`Mostrando ${MESES[mo]} ${y}`:R.mode==='semana'?'Semana de la fecha elegida en el calendario':`Fecha elegida: ${iso(R.cur)}`;
+  [['sg1','g'],['sg2','dia'],['sg3','mode']].forEach(([id,k])=>document.querySelectorAll('#'+id+' button').forEach(b=>b.classList.toggle('on',b.dataset.v===R[k])));
+}
+function rtable(){
+  const ds=dates(),y=R.vm.getFullYear(),mo=R.vm.getMonth();
+  $('#rng').textContent=R.mode==='mes'?`Mostrando ${MESES[mo]} ${y}`:R.mode==='semana'?`Semana del ${iso(R.cur)}`:`Fecha elegida: ${iso(R.cur)}`;
   if(!ds.length){$('#tb').innerHTML='<div class="empty">No hay jueves/domingos en este rango.</div>';return}
-  const ps=ds.map(d=>new Set(ATT[iso(d)+'|'+R.g]||[])),gs=groups(pool(R.g));
+  const base=pool(R.g),list=filt(base,R.q);
+  if(!base.length){$('#tb').innerHTML=`<div class="empty">${R.g==='coro'?'Aún no hay integrantes del coro.':'Aún no hay miembros activos.'}</div>`;return}
+  if(!list.length){$('#tb').innerHTML='<div class="empty">Sin resultados para esa búsqueda.</div>';return}
+  const ps=ds.map(d=>new Set(ATT[iso(d)+'|'+R.g]||[])),gs=groups(list);
   const head=ds.map(d=>`<th>${d.getDay()?'Jue':'Dom'} ${d.getDate()}<br><small>${MESES[d.getMonth()].slice(0,3)}</small></th>`).join('');
   const body=gs.map(g=>`<tr class="fh ${g.k?'':'g'}"><td colspan="${ds.length+2}">${esc(famName(g.k))}</td></tr>`+g.ms.map(x=>{
     const n=ps.filter(s=>s.has(x.id)).length;
     return `<tr><td>${esc(x.n)} ${tags(x)}</td>${ps.map(s=>s.has(x.id)?'<td class="y">✔</td>':'<td class="n">·</td>').join('')}<td><b>${n}</b>/${ds.length}</td></tr>`}).join('')).join('');
   $('#tb').innerHTML=`<div class="tw"><table><thead><tr><th>Nombre</th>${head}<th>Total</th></tr></thead><tbody>${body}</tbody>
-  <tfoot><tr><td>Asistentes</td>${ps.map(s=>`<td>${pool(R.g).filter(x=>s.has(x.id)).length}</td>`).join('')}<td></td></tr></tfoot></table></div>`;
+  <tfoot><tr><td>Asistentes</td>${ps.map(s=>`<td>${list.filter(x=>s.has(x.id)).length}</td>`).join('')}<td></td></tr></tfoot></table></div>`;
+}
+function vRev(){
+  const m=shell('Revisar actividad',1);
+  const seg=(id,opts)=>`<div class="seg" id="${id}">${opts.map(o=>`<button data-v="${o[0]}">${o[1]}</button>`).join('')}</div>`;
+  m.innerHTML=`<div class="rv"><div class="cal" id="cal"></div><div class="ctl">
+  ${seg('sg1',[['iglesia','Iglesia'],['coro','Coro']])}${seg('sg2',[['both','Dom + Jue'],['0','Domingo'],['4','Jueves']])}${seg('sg3',[['mes','Mes'],['semana','Semana'],['dia','Fecha']])}
+  <label class="f">Buscar<input type="text" id="rq" placeholder="Nombre o apellido" value="${esc(R.q)}"></label>
+  <div id="rng" style="color:var(--mut)"></div></div></div><div id="tb"></div>`;
+  [['sg1','g'],['sg2','dia'],['sg3','mode']].forEach(([id,k])=>$('#'+id).onclick=e=>{const b=e.target.closest('button');if(!b)return;R[k]=b.dataset.v;if(k==='dia'&&R.mode==='dia'&&!allowed(R.cur))syncCur();if(k==='mode'&&R.mode==='dia'&&!allowed(R.cur))syncCur();rdraw()});
+  $('#rq').oninput=e=>{R.q=e.target.value;rtable()};
+  $('#cal').onclick=e=>{const b=e.target.closest('button');if(!b)return;
+    if(b.dataset.n){R.vm=new Date(R.vm.getFullYear(),R.vm.getMonth()+ +b.dataset.n,1);syncCur()}
+    else{R.cur=parse(b.dataset.d);R.vm=new Date(R.cur.getFullYear(),R.cur.getMonth(),1);if(R.mode==='mes')R.mode='dia';if(!allowed(R.cur))R.dia=R.mode==='semana'?'both':String(R.cur.getDay())}
+    rdraw()};
+  rdraw();
+}
+async function rdraw(){
+  calDraw();
+  const ds=dates(),y=R.vm.getFullYear(),mo=R.vm.getMonth();
+  const all=[new Date(y,mo,1),new Date(y,mo+1,0),...ds].sort((a,b)=>a-b);
+  const tk=rdraw.t=(rdraw.t||0)+1; $('#tb').innerHTML='<div class="load">Cargando…</div>';
+  await loadAtt(iso(all[0]),iso(all.at(-1)),R.g);
+  if(tk!==rdraw.t)return;
+  calDraw();
+  rtable();
 }
 
 /* ---------- Miembros ---------- */
