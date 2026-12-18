@@ -16,7 +16,7 @@ button:disabled{opacity:.6;cursor:wait}
 .login h1{font-size:1.7rem}
 .login p{margin:0;color:var(--mut)}
 label.f{display:grid;gap:4px;font-size:.9rem;color:var(--mut)}
-input[type=text],input[type=password],input[type=date],select{padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;width:100%;color:var(--ink)}
+input[type=text],input[type=password],input[type=date],input[type=time],input[type=number],select{padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;width:100%;color:var(--ink)}
 .btn{background:var(--ink);color:#fff;border:1px solid transparent;border-radius:10px;padding:11px 18px;font-weight:600}
 .btn.alt{background:#fff;color:var(--ink);border:1px solid var(--line)}
 .btn.gold{background:var(--gold);color:#241800}
@@ -43,6 +43,12 @@ input[type=text],input[type=password],input[type=date],select{padding:11px 12px;
 .row .nm{flex:1}
 .tag{font-size:.78rem;background:var(--mist);border-radius:99px;padding:2px 9px;color:var(--sea)}
 .tag.v{background:#fdf1d6;color:#8a5a00}
+.tag.ok{background:#eefaf4;color:#1b6e49}
+.tag.late{background:#fdecea;color:#b3261e;font-weight:700}
+.tag.off{background:#f1f3f5;color:#6b7a90}
+.sub{color:var(--mut);font-size:.82rem}
+.sch{margin-top:0}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .chk{display:flex;align-items:center;gap:12px;flex:1;cursor:pointer}
 .chk input{width:26px;height:26px;accent-color:var(--ok);flex:none}
 .row.on{background:#eefaf4}
@@ -67,7 +73,7 @@ thead th{background:var(--ink);color:#fff;font-weight:600}
 thead th:first-child{background:var(--ink)}
 tr.fh td{background:#f5f8fc;font:700 .95rem Georgia,serif;text-align:left}
 tr.fh.g td{background:#fdf6e7}
-td.y{color:var(--ok);font-weight:800}td.n{color:#c3cbd8}
+td.y{color:var(--ok);font-weight:800}td.n{color:#c3cbd8}td.ontime{color:#111827;font-weight:700}td.late{color:#b3261e;font-weight:700}
 tfoot td,tfoot td:first-child{font-weight:700;background:#f5f8fc}
 dialog{border:0;border-radius:18px;padding:22px;width:min(440px,94vw)}
 dialog::backdrop{background:#0a122599}
