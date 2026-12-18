@@ -88,8 +88,9 @@ function home(){
   m.innerHTML=`<div class="home">
   <button class="tile" data-go="l"><i>✔</i><b>Pasar lista</b><span>Registrar quién vino al culto o al coro.</span></button>
   <button class="tile" data-go="r"><i>▦</i><b>Revisar actividad</b><span>Tabla por familia, jueves y domingos.</span></button>
+  <button class="tile" data-go="e"><i>📊</i><b>Exportar reportes</b><span>Descargar asistencias a Excel por periodo.</span></button>
   <button class="tile" data-go="a"><i>＋</i><b>Dar de alta miembros</b><span>Agregar, editar y acomodar familias.</span></button></div>`;
-  m.onclick=e=>{const t=e.target.closest('[data-go]');if(t)({l:vLista,r:vRev,a:vMiem})[t.dataset.go]()};
+  m.onclick=e=>{const t=e.target.closest('[data-go]');if(t)({l:vLista,r:vRev,e:vExp,a:vMiem})[t.dataset.go]()};
 }
 
 /* ---------- Pasar lista ---------- */
@@ -229,21 +230,23 @@ function rtable(){
   if(!base.length){$('#tb').innerHTML=`<div class="empty">${R.g==='coro'?'Aún no hay integrantes del coro.':'Aún no hay miembros activos.'}</div>`;return}
   if(!list.length){$('#tb').innerHTML='<div class="empty">Sin resultados para esa búsqueda.</div>';return}
   const ps=ds.map(d=>({k:iso(d),map:ATT[iso(d)+'|'+R.g]||{},sc:SCHED[iso(d)+'|'+R.g]}));
-  const gs=groups(list);
-  const head=ds.map(d=>{const k=iso(d),sc=R.g==='coro'?SCHED[k+'|coro']:null;
+  const gs=groups(list),isC=R.g==='coro',cols=ds.length+(isC?4:3);
+  const head=ds.map(d=>{const k=iso(d),sc=isC?SCHED[k+'|coro']:null;
     return `<th>${d.getDay()?'Jue':'Dom'} ${d.getDate()}<br><small>${MESES[d.getMonth()].slice(0,3)}${sc?` · ${fmtHora(sc.hi)}-${fmtHora(sc.hf)}`:''}</small></th>`}).join('');
   const cell=(s,id)=>{
     const rec=s.map[id];
     if(!rec)return'<td class="n">·</td>';
-    if(R.g!=='coro')return'<td class="y">✔</td>';
+    if(!isC)return'<td class="y">✔</td>';
     const late=rec.late||isLate(rec.h,s.sc);
     return `<td class="${late?'late':'ontime'}">${fmtHora(rec.h)}</td>`;
   };
-  const body=gs.map(g=>`<tr class="fh ${g.k?'':'g'}"><td colspan="${ds.length+2}">${esc(famName(g.k))}</td></tr>`+g.ms.map(x=>{
-    const n=ps.filter(s=>Boolean(s.map[x.id])).length;
-    return `<tr><td>${esc(x.n)} ${tags(x)}</td>${ps.map(s=>cell(s,x.id)).join('')}<td><b>${n}</b>/${ds.length}</td></tr>`}).join('')).join('');
-  $('#tb').innerHTML=`<div class="tw"><table><thead><tr><th>Nombre</th>${head}<th>Total</th></tr></thead><tbody>${body}</tbody>
-  <tfoot><tr><td>Asistentes</td>${ps.map(s=>`<td>${list.filter(x=>Boolean(s.map[x.id])).length}</td>`).join('')}<td></td></tr></tfoot></table></div>`;
+  const body=gs.map(g=>`<tr class="fh ${g.k?'':'g'}"><td colspan="${cols}">${esc(famName(g.k))}</td></tr>`+g.ms.map(x=>{
+    let n=0,ret=0;
+    ps.forEach(s=>{const rec=s.map[x.id];if(rec){n++;if(isC&&(rec.late||isLate(rec.h,s.sc)))ret++}});
+    const fal=ds.length-n;
+    return `<tr><td>${esc(x.n)} ${tags(x)}</td>${ps.map(s=>cell(s,x.id)).join('')}<td><b>${n}</b>/${ds.length}</td>${isC?`<td class="${ret?'late':'ontime'}">${ret}</td>`:''}<td class="fal">${fal}</td></tr>`}).join('')).join('');
+  $('#tb').innerHTML=`<div class="tw"><table><thead><tr><th>Nombre</th>${head}<th>Total</th>${isC?'<th>Retardos</th>':''}<th>Faltas</th></tr></thead><tbody>${body}</tbody>
+  <tfoot><tr><td>Asistentes</td>${ps.map(s=>`<td>${list.filter(x=>Boolean(s.map[x.id])).length}</td>`).join('')}<td></td>${isC?'<td></td>':''}<td></td></tr></tfoot></table></div>`;
 }
 function vRev(){
   const m=shell('Revisar actividad',1);
@@ -269,6 +272,168 @@ async function rdraw(){
   if(tk!==rdraw.t)return;
   calDraw();
   rtable();
+}
+
+/* ---------- Exportar reportes (Excel) ---------- */
+const E={g:'iglesia',dia:'both',per:'mes',mo:now.getMonth(),yr:now.getFullYear(),sem:'1',d1:iso(new Date(now.getFullYear(),now.getMonth(),1)),d2:iso(new Date(now.getFullYear(),now.getMonth()+1,0))};
+function expRange(){
+  if(E.per==='mes')return[new Date(E.yr,E.mo,1),new Date(E.yr,E.mo+1,0),`${MESES[E.mo]} ${E.yr}`];
+  if(E.per==='sem'){const s=+E.sem===1?0:6;return[new Date(E.yr,s,1),new Date(E.yr,s+6,0),`${+E.sem===1?'1er':'2do'} semestre ${E.yr} (${MESES[s].slice(0,3)}-${MESES[s+5].slice(0,3)})`]}
+  const a=parse(E.d1),b=parse(E.d2);
+  return[a,b,`Del ${E.d1} al ${E.d2}`];
+}
+function expDates(){
+  const [a,b,lbl]=expRange(),ds=[];
+  if(!a||!b||isNaN(a)||isNaN(b)||a>b)return{ds:[],lbl};
+  for(let d=new Date(a);d<=b;d.setDate(d.getDate()+1)){
+    const ok=E.dia==='both'?okDay(d):d.getDay()===+E.dia;
+    if(ok)ds.push(new Date(d));
+  }
+  return{ds,lbl};
+}
+function vExp(){
+  const m=shell('Exportar reportes',1);
+  const seg=(id,opts)=>`<div class="seg" id="${id}">${opts.map(o=>`<button data-v="${o[0]}">${o[1]}</button>`).join('')}</div>`;
+  const yrs=[];for(let y=now.getFullYear()-2;y<=now.getFullYear()+1;y++)yrs.push(y);
+  m.innerHTML=`<div class="fam"><header><h3>Configurar reporte Excel (.xlsx)</h3></header><div class="exp">
+  <div class="row2">
+    <div><label class="f">Grupo${seg('eg',[['iglesia','Iglesia'],['coro','Coro']])}</label></div>
+    <div><label class="f">Días${seg('ed',[['both','Dom + Jue'],['0','Domingo'],['4','Jueves']])}</label></div>
+  </div>
+  <label class="f">Periodo${seg('ep',[['mes','Mes'],['sem','Medio año'],['rango','Personalizado']])}</label>
+  <div id="ep_mes" class="row2">
+    <label class="f">Mes<select id="emo">${MESES.map((m,i)=>`<option value="${i}" ${i===E.mo?'selected':''}>${m}</option>`).join('')}</select></label>
+    <label class="f">Año<select id="eyr">${yrs.map(y=>`<option value="${y}" ${y===E.yr?'selected':''}>${y}</option>`).join('')}</select></label>
+  </div>
+  <div id="ep_sem" class="row2" hidden>
+    <label class="f">Semestre<select id="esem"><option value="1" ${E.sem==='1'?'selected':''}>1er semestre (Ene – Jun)</option><option value="2" ${E.sem==='2'?'selected':''}>2do semestre (Jul – Dic)</option></select></label>
+    <label class="f">Año<select id="eyr2">${yrs.map(y=>`<option value="${y}" ${y===E.yr?'selected':''}>${y}</option>`).join('')}</select></label>
+  </div>
+  <div id="ep_rango" class="row2" hidden>
+    <label class="f">Desde<input type="date" id="ed1" value="${E.d1}"></label>
+    <label class="f">Hasta<input type="date" id="ed2" value="${E.d2}"></label>
+  </div>
+  <div class="note" id="eprev"></div>
+  <div class="acts"><button class="btn gold" id="goexp">⬇ Descargar Excel (.xlsx)</button></div>
+  </div></div>`;
+  [['eg','g'],['ed','dia'],['ep','per']].forEach(([id,k])=>$('#'+id).onclick=e=>{const b=e.target.closest('button');if(b){E[k]=b.dataset.v;edraw()}});
+  $('#emo').onchange=e=>{E.mo=+e.target.value;edraw()};
+  $('#eyr').onchange=e=>{E.yr=+e.target.value;$('#eyr2').value=E.yr;edraw()};
+  $('#eyr2').onchange=e=>{E.yr=+e.target.value;$('#eyr').value=E.yr;edraw()};
+  $('#esem').onchange=e=>{E.sem=e.target.value;edraw()};
+  $('#ed1').onchange=e=>{if(e.target.value){E.d1=e.target.value;edraw()}};
+  $('#ed2').onchange=e=>{if(e.target.value){E.d2=e.target.value;edraw()}};
+  $('#goexp').onclick=exportExcel;
+  edraw();
+}
+function edraw(){
+  [['eg','g'],['ed','dia'],['ep','per']].forEach(([id,k])=>document.querySelectorAll('#'+id+' button').forEach(b=>b.classList.toggle('on',b.dataset.v===E[k])));
+  $('#ep_mes').hidden=E.per!=='mes'; $('#ep_sem').hidden=E.per!=='sem'; $('#ep_rango').hidden=E.per!=='rango';
+  const {ds,lbl}=expDates(),cnt=pool(E.g).length;
+  $('#eprev').textContent=ds.length?`Reporte de ${E.g==='coro'?'Coro':'Iglesia'} · ${lbl} · ${ds.length} fecha(s) · ${cnt} integrante(s) activo(s).`:'No hay jueves/domingos en el rango elegido.';
+  $('#goexp').disabled=!ds.length||!cnt;
+}
+async function exportExcel(){
+  if(!window.ExcelJS){toast('No se pudo cargar el generador de Excel. Revisa tu conexión.');return}
+  const {ds,lbl}=expDates(); if(!ds.length)return;
+  const btn=$('#goexp'); btn.disabled=true; btn.textContent='Generando…';
+  const ok=await loadAtt(iso(ds[0]),iso(ds.at(-1)),E.g);
+  if(!ok){btn.disabled=false;btn.textContent='⬇ Descargar Excel (.xlsx)';return}
+  const isC=E.g==='coro',list=pool(E.g),gs=groups(list),totalCols=ds.length+(isC?4:3);
+  const wb=new ExcelJS.Workbook(),ws=wb.addWorksheet(isC?'Coro':'Iglesia');
+  const brd={top:{style:'thin',color:{argb:'FFD5DDE8'}},left:{style:'thin',color:{argb:'FFD5DDE8'}},bottom:{style:'thin',color:{argb:'FFD5DDE8'}},right:{style:'thin',color:{argb:'FFD5DDE8'}}};
+  const diaLbl=E.dia==='both'?'Dom + Jue':E.dia==='0'?'Domingos':'Jueves';
+
+  ws.addRow([`CONTROL DE ASISTENCIA · ${isC?'CORO':'IGLESIA'}`]);
+  ws.mergeCells(1,1,1,totalCols);
+  const r1=ws.getRow(1); r1.height=28; r1.getCell(1).font={bold:true,size:14,color:{argb:'FFFFFFFF'}};
+  r1.getCell(1).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF1B2A49'}};
+  r1.getCell(1).alignment={vertical:'middle',horizontal:'left',indent:1};
+
+  ws.addRow([`Periodo: ${lbl} · Días: ${diaLbl} · Generado: ${iso(new Date())}`]);
+  ws.mergeCells(2,1,2,totalCols);
+  const r2=ws.getRow(2); r2.height=20; r2.getCell(1).font={italic:true,size:10,color:{argb:'FF3D5A80'}};
+  r2.getCell(1).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFE9EEF5'}};
+  r2.getCell(1).alignment={vertical:'middle',horizontal:'left',indent:1};
+  ws.addRow([]);
+
+  const hdr=['Nombre',...ds.map(d=>`${d.getDay()?'Jue':'Dom'} ${d.getDate()} ${MESES[d.getMonth()].slice(0,3)}`),'Total',...(isC?['Retardos']:[]),'Faltas'];
+  const hr=ws.addRow(hdr); hr.height=24;
+  hr.eachCell(c=>{c.font={bold:true,color:{argb:'FFFFFFFF'}};c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF1B2A49'}};c.alignment={vertical:'middle',horizontal:'center'};c.border=brd});
+  hr.getCell(1).alignment={vertical:'middle',horizontal:'left',indent:1};
+
+  if(isC){
+    const srow=['Horario establecido',...ds.map(d=>{const sc=SCHED[iso(d)+'|coro'];return sc?`${fmtHora(sc.hi)} - ${fmtHora(sc.hf)}`:'—'}),'', '', ''];
+    const sr=ws.addRow(srow); sr.height=19;
+    sr.eachCell(c=>{c.font={bold:true,size:9,color:{argb:'FF3D5A80'}};c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFF5F8FC'}};c.alignment={vertical:'middle',horizontal:'center'};c.border=brd});
+    sr.getCell(1).alignment={vertical:'middle',horizontal:'left',indent:1};
+  }
+
+  const freezeY=isC?5:4;
+  ws.views=[{state:'frozen',xSplit:1,ySplit:freezeY}];
+
+  const ps=ds.map(d=>({k:iso(d),map:ATT[iso(d)+'|'+E.g]||{},sc:SCHED[iso(d)+'|'+E.g]}));
+  let sumRet=0,sumFal=0;
+  gs.forEach(g=>{
+    const fRow=ws.addRow([famName(g.k)]);
+    ws.mergeCells(fRow.number,1,fRow.number,totalCols);
+    fRow.height=20;
+    const fc=fRow.getCell(1);
+    fc.font={bold:true,color:{argb:'FF1B2A49'}};
+    fc.fill={type:'pattern',pattern:'solid',fgColor:{argb:g.k?'FFF5F8FC':'FFFDF6E7'}};
+    fc.alignment={vertical:'middle',horizontal:'left',indent:1};
+    fc.border=brd;
+    g.ms.forEach(x=>{
+      let n=0,ret=0;
+      const vals=[x.n];
+      const states=[];
+      ps.forEach(s=>{
+        const rec=s.map[x.id];
+        if(!rec){vals.push('·');states.push('n');return}
+        n++;
+        if(!isC){vals.push('✔');states.push('y');return}
+        const late=rec.late||isLate(rec.h,s.sc);
+        if(late)ret++;
+        vals.push(fmtHora(rec.h)); states.push(late?'late':'ok');
+      });
+      const fal=ds.length-n; sumRet+=ret; sumFal+=fal;
+      vals.push(`${n}/${ds.length}`); if(isC)vals.push(ret); vals.push(fal);
+      const row=ws.addRow(vals); row.height=19;
+      row.eachCell((c,idx)=>{
+        c.border=brd;
+        c.alignment={vertical:'middle',horizontal:idx===1?'left':'center'};
+        if(idx===1)c.font={color:{argb:'FF1B2A49'}};
+        else if(idx<=ds.length+1){
+          const st=states[idx-2];
+          if(st==='y')c.font={bold:true,color:{argb:'FF2A9D6F'}};
+          else if(st==='ok')c.font={bold:true,color:{argb:'FF111827'}};
+          else if(st==='late'){c.font={bold:true,color:{argb:'FFB3261E'}};c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFFDECEA'}}}
+          else c.font={color:{argb:'FFB5C0CF'}};
+        }else if(isC&&idx===ds.length+3){
+          c.font={bold:ret>0,color:{argb:ret>0?'FFB3261E':'FF111827'}};
+        }else if(idx===totalCols){
+          c.font={bold:fal>0,color:{argb:'FF6B7A90'}};
+        }else c.font={bold:true,color:{argb:'FF1B2A49'}};
+      });
+    });
+  });
+
+  const foot=['Asistentes',...ps.map(s=>list.filter(x=>Boolean(s.map[x.id])).length),'',...(isC?[sumRet]:[]),sumFal];
+  const fr=ws.addRow(foot); fr.height=22;
+  fr.eachCell((c,idx)=>{c.border=brd;c.font={bold:true,color:{argb:'FF1B2A49'}};c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFF5F8FC'}};c.alignment={vertical:'middle',horizontal:idx===1?'left':'center'}});
+
+  ws.getColumn(1).width=32;
+  for(let i=2;i<=totalCols;i++)ws.getColumn(i).width=isC&&i<=ds.length+1?16:12;
+
+  const buf=await wb.xlsx.writeBuffer();
+  const blob=new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download=`Asistencia_${isC?'Coro':'Iglesia'}_${iso(ds[0])}_${iso(ds.at(-1))}.xlsx`;
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+  btn.disabled=false; btn.textContent='⬇ Descargar Excel (.xlsx)';
+  toast('Reporte Excel descargado.',1);
 }
 
 /* ---------- Miembros ---------- */
